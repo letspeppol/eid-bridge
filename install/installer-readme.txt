@@ -1,5 +1,5 @@
 Let's Peppol eID Bridge
-Windows 11 x64
+Windows 10 version 1809 (build 17763) or later, including Windows 11; x64 only
 
 GET STARTED
 

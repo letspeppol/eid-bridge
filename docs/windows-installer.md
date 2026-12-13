@@ -1,5 +1,66 @@
 # Windows installer
 
+## Per-user candidate 1.2.0
+
+The per-user MSI targets **Windows 10 version 1809 (build 17763) or later
+on x64**, including Windows 11. This is the documented Windows floor for
+the bundled [Qt 6.11 runtime](https://doc.qt.io/qt-6.11/windows.html).
+It reuses the 1.1.1 executable, Qt/OpenSSL/VC++ libraries, and vendor-signed
+Belgian eID middleware. Windows 10 version 1809 still requires device validation.
+
+Run the MSI normally from the Windows account that uses the browser. The package
+is authored for install without administrator approval. It puts the app under
+`%LocalAppData%\Programs\LetsPeppol eID Bridge` and registers `eu.webeid` for the
+current user in Edge, Chrome, and Firefox. Use the official extension store
+links in onboarding if the extension is missing. The existing machine-wide MSI
+is the option for managed PCs where policy disallows per-user native hosts.
+
+The per-user package upgrades earlier per-user versions under the same Windows
+account. An existing machine-wide Bridge or conflicting Web eID desktop
+registration must be removed first. Removing the machine-wide version may
+require an administrator. The installer leaves conflicting host registrations
+in place and explains how to resolve them.
+
+To reproduce the candidate, use the build inputs below, omit `-PublicRelease`,
+and add `-PerUser -Version 1.2.0 -OutputDirectory build/release/1.2.0`. The output is
+`LetsPeppol-eID-Bridge-1.2.0-windows-x64-per-user-unsigned-candidate.msi`.
+Pass `-PerUser` to `poc/tests/test_installer.ps1` for the per-user MSI table checks.
+Run `wix msi validate` separately. The 1.2.0 candidate passed the MSI table checks,
+verification of all 103 extracted payload files, and native startup on Windows 11.
+ICE validation reported warnings for intentional per-user directories (ICE91)
+and same-version replacement (ICE61). On the test PC, the MSI detected the
+existing Chrome and Firefox machine-wide hosts and rejected that setup.
+
+The install, repair, upgrade, uninstall, and browser signing flow need a
+standard-user test on clean Windows, including version 1809. This candidate
+is unsigned. A browser or Windows download warning can still appear.
+
+## Windows 10/11 candidate 1.1.1
+
+Version 1.1.1 lowers the installer launch requirement to **Windows 10 version
+1809, build 17763, x64**, also allowing Windows 11. This follows the documented
+[Qt 6.11 Windows minimum](https://doc.qt.io/qt-6.11/windows.html). Windows
+7/8/8.1, earlier Windows 10 builds, 32-bit Windows and ARM64 are not targets of
+this package. The executable, Qt/OpenSSL/VC++ runtime and Belgian middleware
+are reused from 1.1.0; only installer requirements, packaged instructions and
+build metadata change. The upgrade identity and installed paths are retained.
+
+At the owner's request, the candidate is built without running test suites,
+MSI ICE validation, the installed app or an installation. The builder performs
+its normal source/binary identity and packaging prerequisites. `wix build` is
+used directly; `wix msi validate` is not invoked. Compatibility with Windows
+10 1809 is a dependency-based target awaiting the owner's device testing, not
+a confirmed hardware result. Existing Windows 11 evidence does not establish
+behavior on Windows 10. Public packaging requires a minimum-build confirmation
+in addition to the existing evidence. The published 1.1.0 release is unchanged.
+
+The candidate is `build/release/1.1.1/LetsPeppol-eID-Bridge-1.1.1-windows-x64-unsigned-candidate.msi`.
+Build it with the command below using `-Version 1.1.1` and
+`-OutputDirectory build/release/1.1.1`, **omitting `-PublicRelease`**.
+Do not run the subsequent test commands when following this build-only request.
+
+## Published Windows 11 release 1.1.0
+
 The public installer is
 `build/installer/LetsPeppol-eID-Bridge-1.1.0-windows-x64-unsigned.msi`.
 The product name and customer instructions no longer say "Test". Its stable

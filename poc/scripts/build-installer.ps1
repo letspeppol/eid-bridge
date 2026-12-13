@@ -9,7 +9,8 @@ param(
     [string]$MiddlewareSourceArchive = '',
     [string]$ReleaseEvidence = '',
     [switch]$PublicRelease,
-    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '1.1.0',
+    [switch]$PerUser,
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '1.1.1',
     [string]$Wix = 'wix',
     [string]$OutputDirectory = '',
     [string]$SignTool = '',
@@ -26,6 +27,7 @@ if ($signingCount -notin 0,4 -or ($Fixture -and $signingCount)) {
     throw 'Signing requires all four signing parameters and a real native build.'
 }
 $signing = $signingCount -eq 4
+$installationScope = if ($PerUser) { 'perUser' } else { 'perMachine' }
 $runtime = (Resolve-Path -LiteralPath $RuntimeDirectory).Path
 $middleware = (Resolve-Path -LiteralPath $MiddlewareDll).Path
 $middlewareInfo = $null
@@ -102,8 +104,9 @@ if ($PublicRelease -and ($Fixture -or -not $middlewareSourceVerified -or -not $r
     $releaseInfo.app_sha256 -ne $nativeInfo.app_sha256 -or
     $releaseInfo.signature_verified -ne $true -or
     $releaseInfo.clean_windows_signing_verified -ne $true -or
+    $releaseInfo.minimum_windows_build_verified -ne 17763 -or
     $releaseInfo.publisher_visual_studio_entitlement_confirmed -ne $true)) {
-    throw 'Public packaging requires verified corresponding source, signing evidence for these binaries on clean Windows, and publisher Visual Studio entitlement.'
+    throw 'Public packaging requires verified corresponding source, signing evidence for these binaries on clean Windows including minimum build 17763, and publisher Visual Studio entitlement.'
 }
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $root 'build/installer' }
 $work = Join-Path $root ('build/installer-work-' + [guid]::NewGuid().ToString('N'))
@@ -113,16 +116,26 @@ function WriteUtf8([string]$path, [string]$content) {
     [IO.File]::WriteAllText($path, $content, [Text.UTF8Encoding]::new($false))
 }
 function Xml([string]$value) { [Security.SecurityElement]::Escape($value) }
-function Id([string]$prefix, [string]$value) {
+function StableHash([string]$value) {
     $hash = [Security.Cryptography.SHA256]::Create()
     try { $bytes = $hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($value.ToLowerInvariant())) }
     finally { $hash.Dispose() }
-    $prefix + ([BitConverter]::ToString($bytes).Replace('-', '').Substring(0,24))
+    [BitConverter]::ToString($bytes).Replace('-', '')
+}
+function Id([string]$prefix, [string]$value) {
+    $prefix + (StableHash $value).Substring(0,24)
+}
+function UserFileGuid([string]$relativePath) {
+    # WiX cannot generate a GUID for a file component with a registry key path.
+    # Derive a stable GUID for each per-user file across installer upgrades.
+    $hash = StableHash "per-user-payload/$relativePath"
+    '{0}-{1}-8{2}-8{3}-{4}' -f $hash.Substring(0,8),$hash.Substring(8,4),
+        $hash.Substring(13,3),$hash.Substring(17,3),$hash.Substring(20,12)
 }
 foreach ($file in Get-ChildItem -LiteralPath $runtime -Recurse -File) {
     if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Runtime payload contains a reparse point.' }
     if ($file.Extension -notin '.dll','.qm' -and $file.Name -notin 'web-eid.exe','qt.conf') { continue }
-    # Windows 11 supplies the Direct3D compiler; Qt resolves it through
+    # Windows 10 1809 and Windows 11 supply the Direct3D compiler; Qt resolves it through
     # QSystemLibrary. Avoid redistributing the older Windows 8.1 SDK copy.
     if ($file.Name -eq 'd3dcompiler_47.dll') { continue }
     $relative = [IO.Path]::GetRelativePath($runtime, $file.FullName)
@@ -169,9 +182,13 @@ if ($nativeInfo) { Copy-Item -LiteralPath (Join-Path $runtime 'NATIVE-BUILD.json
 WriteUtf8 (Join-Path $payload 'eu.webeid.json') ((Get-Content -LiteralPath (Join-Path $root 'install/eu.webeid.json.cmake') -Raw).Replace('@WEBEID_PATH@','web-eid.exe').Replace('Web-eid native application',"Let's Peppol eID Bridge"))
 WriteUtf8 (Join-Path $payload 'eu.webeid.firefox.json') ((Get-Content -LiteralPath (Join-Path $root 'install/eu.webeid.firefox.json.cmake') -Raw).Replace('@WEBEID_PATH@','web-eid.exe').Replace('Web-eid native application',"Let's Peppol eID Bridge"))
 WriteUtf8 (Join-Path $payload 'Onboarding.url') "[InternetShortcut]`r`nURL=https://be.letspeppol.org/onboarding`r`n"
-Copy-Item -LiteralPath (Join-Path $root 'install/installer-readme.txt') -Destination (Join-Path $payload 'README.txt')
+$readme = if ($PerUser) { 'installer-readme-per-user.txt' } else { 'installer-readme.txt' }
+Copy-Item -LiteralPath (Join-Path $root "install/$readme") -Destination (Join-Path $payload 'README.txt')
 $metadata = [ordered]@{
     package_version = $Version; release_candidate = [bool](-not $PublicRelease); public_release = [bool]$PublicRelease; fixture = [bool]$Fixture
+    minimum_windows_version = 'Windows 10 version 1809 (x64)'
+    minimum_windows_build = 17763
+    installation_scope = $installationScope
     application_signed = [bool]$signing
     publisher = $(if ($signing) { $ExpectedPublisher } else { $null })
     app_sha256 = $appHash
@@ -189,7 +206,7 @@ $metadata = [ordered]@{
     middleware_source_commit = $(if ($middlewareInfo) { $middlewareInfo.source_commit } else { $null })
     publisher_visual_studio_entitlement_confirmed = [bool]($releaseInfo -and $releaseInfo.publisher_visual_studio_entitlement_confirmed -eq $true)
     qt_runtime_notices_verified = [bool](-not $Fixture)
-    system_d3d_compiler = 'Windows 11 System32; SDK copy not bundled'
+    system_d3d_compiler = 'Windows 10 1809 or later System32; SDK copy not bundled'
     module_resolution = $(if ($Fixture) { 'fixture-not-for-use' } else { 'APP_DIRECTORY' })
     compiler = 'WiX 4.0.6'
 }
@@ -202,6 +219,7 @@ WriteUtf8 (Join-Path $payload 'SHA256SUMS.txt') ($hashes -join "`n")
 # Generate one deterministic component per file, keeping the upstream MSI source untouched.
 $components = [Collections.Generic.List[string]]::new()
 $directories = [Collections.Generic.List[string]]::new()
+$removeDirectories = [Collections.Generic.List[string]]::new()
 $directoryIds = @{ '.' = 'INSTALLFOLDER' }
 foreach ($directory in Get-ChildItem -LiteralPath $payload -Recurse -Directory | Sort-Object FullName) {
     $relative = [IO.Path]::GetRelativePath($payload, $directory.FullName)
@@ -209,47 +227,81 @@ foreach ($directory in Get-ChildItem -LiteralPath $payload -Recurse -Directory |
     $directoryId = Id 'D_' $relative
     $directoryIds[$relative] = $directoryId
     $directories.Add(('<DirectoryRef Id="{0}"><Directory Id="{1}" Name="{2}" /></DirectoryRef>' -f $directoryIds[$parent],$directoryId,(Xml $directory.Name)))
+    if ($PerUser) {
+        $removeDirectories.Add(('<RemoveFolder Id="Remove_{0}" Directory="{0}" On="uninstall" />' -f $directoryId))
+    }
+}
+if ($removeDirectories.Count) {
+    $components.Add(('<Component Id="PayloadDirectories" Directory="INSTALLFOLDER" Guid="*" Bitness="always64">{0}<RegistryValue Root="HKCU" Key="SOFTWARE\LetsPeppol\eID Bridge" Name="PayloadDirectories" Type="integer" Value="1" KeyPath="yes" /></Component>' -f ($removeDirectories -join '')))
 }
 foreach ($file in Get-ChildItem -LiteralPath $payload -Recurse -File | Sort-Object FullName) {
     $relative = [IO.Path]::GetRelativePath($payload, $file.FullName)
     $parent = [IO.Path]::GetRelativePath($payload, $file.DirectoryName)
     $fileId = Id 'F_' $relative
-    $components.Add(('<Component Id="C_{0}" Directory="{1}" Guid="*" Bitness="always64"><File Id="{0}" Source="{2}" KeyPath="yes" /></Component>' -f $fileId,$directoryIds[$parent],(Xml $file.FullName)))
+    $componentGuid = '*'
+    $componentResources = if ($PerUser) {
+        # Windows Installer requires a per-user registry key path for profile components.
+        $componentGuid = UserFileGuid $relative
+        '<File Id="{0}" Source="{1}" /><RegistryValue Root="HKCU" Key="SOFTWARE\LetsPeppol\eID Bridge\Payload" Name="{0}" Type="integer" Value="1" KeyPath="yes" />' -f $fileId,(Xml $file.FullName)
+    } else {
+        '<File Id="{0}" Source="{1}" KeyPath="yes" />' -f $fileId,(Xml $file.FullName)
+    }
+    $components.Add(('<Component Id="C_{0}" Directory="{1}" Guid="{2}" Bitness="always64">{3}</Component>' -f $fileId,$directoryIds[$parent],$componentGuid,$componentResources))
 }
 WriteUtf8 (Join-Path $work 'payload.wxs') ('<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"><Fragment>{0}<ComponentGroup Id="PayloadFiles">{1}</ComponentGroup></Fragment></Wix>' -f ($directories -join "`n"),($components -join "`n"))
 
-# Refuse conflicts in every registry view browsers can consult, including the old HKCU PoC.
+# Refuse conflicts with existing hosts, including the old HKCU PoC.
 $searches = [Collections.Generic.List[string]]::new()
 $hosts = [Collections.Generic.List[string]]::new()
 $conditions = [Collections.Generic.List[string]]::new()
+$launchConditions = [Collections.Generic.List[string]]::new()
 foreach ($browser in 'Edge','Chrome','Firefox') {
     $registry = switch ($browser) { Edge {'Microsoft\Edge'} Chrome {'Google\Chrome'} Firefox {'Mozilla'} }
     $manifest = if ($browser -eq 'Firefox') { 'eu.webeid.firefox.json' } else { 'eu.webeid.json' }
     $expected = if ($browser -eq 'Firefox') { 'EXPECTEDFIREFOXHOST' } else { 'EXPECTEDHOST' }
-    foreach ($view in '32','64') {
-        foreach ($hive in 'HKCU','HKLM') {
+    foreach ($hive in 'HKCU','HKLM') {
+        # HKCU\Software is shared between 32-bit and 64-bit processes.
+        $views = if ($PerUser -and $hive -eq 'HKCU') { '64' } else { '32','64' }
+        foreach ($view in $views) {
             $property = "HOST_${browser}_${view}_${hive}".ToUpperInvariant()
             $key = "SOFTWARE\$registry\NativeMessagingHosts\eu.webeid"
             $searches.Add(('<Property Id="{0}" Secure="yes"><RegistrySearch Id="Search_{0}" Root="{1}" Key="{2}" Type="raw" Bitness="always{3}" /></Property>' -f $property,$hive,$key,$view))
-            $conditions.Add("(NOT $property OR (OWNINSTALLDIR AND $property = $expected))")
-            if ($hive -eq 'HKLM') {
-                $hosts.Add(('<Component Id="NativeHost_{0}_{1}" Directory="INSTALLFOLDER" Guid="*" Bitness="always{1}"><RegistryValue Root="HKLM" Key="{2}" Type="string" Value="[INSTALLFOLDER]{3}" KeyPath="yes" /></Component>' -f $browser,$view,$key,$manifest))
+            if ($PerUser -and $hive -eq 'HKLM') {
+                # Installed per-user maintenance only touches HKCU.
+                $conditions.Add("(Installed OR NOT $property)")
+            } else {
+                $conditions.Add("(NOT $property OR (OWNINSTALLDIR AND $property = $expected))")
+            }
+            if (($PerUser -and $hive -eq 'HKCU') -or (-not $PerUser -and $hive -eq 'HKLM')) {
+                $hosts.Add(('<Component Id="NativeHost_{0}_{1}" Directory="INSTALLFOLDER" Guid="*" Bitness="always{1}"><RegistryValue Root="{4}" Key="{2}" Type="string" Value="[INSTALLFOLDER]{3}" KeyPath="yes" /></Component>' -f $browser,$view,$key,$manifest,$hive))
             }
         }
     }
+    if ($PerUser) {
+        # Keep each LaunchCondition within the MSI column limit. Let the dedicated
+        # migration condition explain an installed machine-wide Bridge.
+        $launchConditions.Add("(MACHINEINSTALLDIR AND NOT Installed) OR ($($conditions -join ' AND '))")
+        $conditions.Clear()
+    }
 }
-$condition = Xml ($conditions -join ' AND ')
+if (-not $PerUser) { $launchConditions.Add($conditions -join ' AND ') }
 $message = Xml 'A different Web eID desktop application is registered. Uninstall it before installing this application. If you previously used the portable version, remove its registration using register-test-host.ps1 -Action Remove. Help: be.letspeppol.org/onboarding.'
-WriteUtf8 (Join-Path $work 'hosts.wxs') ('<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"><Fragment>{0}<Launch Condition="{1}" Message="{2}" /><ComponentGroup Id="NativeHosts">{3}</ComponentGroup></Fragment></Wix>' -f ($searches -join "`n"),$condition,$message,($hosts -join "`n"))
+$launches = foreach ($condition in $launchConditions) {
+    '<Launch Condition="{0}" Message="{1}" />' -f (Xml $condition),$message
+}
+WriteUtf8 (Join-Path $work 'hosts.wxs') ('<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"><Fragment>{0}{1}<ComponentGroup Id="NativeHosts">{2}</ComponentGroup></Fragment></Wix>' -f ($searches -join "`n"),($launches -join "`n"),($hosts -join "`n"))
 $name = if ($Fixture) { 'FIXTURE-NOT-FOR-USE' } else { 'LetsPeppol-eID-Bridge' }
 $kind = if ($signing) { 'signed-candidate' } else { 'unsigned-candidate' }
 if ($PublicRelease) { $kind = if ($signing) { 'signed' } else { 'unsigned' } }
+if ($PerUser) { $kind = "per-user-$kind" }
 $msi = Join-Path $work "$name-$Version-windows-x64-$kind.msi"
+$scopeOptions = if ($PerUser) { '-d', 'PerUser=1' }
 & $Wix build -nologo -arch x64 -ext WixToolset.UI.wixext -ext WixToolset.Util.wixext `
     -d "RepoRoot=$root" -d "Version=$Version" `
+    @scopeOptions `
     (Join-Path $root 'install/lets-peppol.wxs') (Join-Path $root 'install/browser-finish.wxs') `
     (Join-Path $work 'payload.wxs') (Join-Path $work 'hosts.wxs') -o $msi
-if ($LASTEXITCODE -ne 0) { throw 'WiX MSI build or validation failed.' }
+if ($LASTEXITCODE -ne 0) { throw 'WiX MSI build failed.' }
 if ($signing) {
     & "$PSScriptRoot/sign-artifact.ps1" -File $msi -SignTool $SignTool `
         -SigningDlib $SigningDlib -SigningMetadata $SigningMetadata -ExpectedPublisher $ExpectedPublisher
@@ -263,8 +315,15 @@ $report = [ordered]@{
     msi_sha256 = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash.ToLowerInvariant()
     application = $metadata
     installer_signed = [bool]$signing
+    installation_scope = $installationScope
     public_release = [bool]$PublicRelease
+    # wix build compiles/packages only; ICE validation is a separate wix msi validate command.
+    tests_run_by_builder = $false
+    msi_validation_run_by_builder = $false
     remaining_release_requirements = @()
+}
+if (-not $releaseInfo -or $releaseInfo.minimum_windows_build_verified -ne 17763) {
+    $report.remaining_release_requirements += 'Owner installation/signing confirmation on Windows 10 version 1809 x64 (build 17763); dependency-based target, not yet verified on this OS'
 }
 if (-not $middlewareSourceVerified) { $report.remaining_release_requirements += 'Verify exact corresponding source for the selected vendor DLL' }
 if (-not $releaseInfo -or $releaseInfo.clean_windows_signing_verified -ne $true -or

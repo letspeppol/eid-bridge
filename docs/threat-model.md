@@ -7,7 +7,7 @@ card, and browser -> authoritative KYC backend.
 
 | Threat | Current control / remaining requirement |
 |---|---|
-| Top-level DLL substitution/search | Explicit absolute PoC path or executable-directory installer path; no fallback. MSI fixes a protected Program Files directory and refuses an unknown existing folder. Physical ACL/reparse behavior and binary provenance remain release validation |
+| Top-level DLL substitution/search | Explicit absolute PoC path or executable-directory installer path with no fallback. The machine-wide MSI uses protected Program Files. The per-user candidate inherits profile permissions, so processes running as the same user can modify its executable or bundled DLLs. Both packages refuse an unknown existing install folder. Physical ACL/reparse behavior and binary provenance remain release validation |
 | Dependency hijacking | Private loader excludes CWD/PATH; tested with a dependent mock DLL. Loaded-module reuse and middleware's later dynamic loads require tracing |
 | Missing/corrupt module | Fail with upstream load error; no opportunistic system fallback. Repair/reinstall UX remains future work |
 | PIN/private-key disclosure | Keep upstream native/card behavior; probe never handles PIN; signing checker never accepts PIN as an argument |

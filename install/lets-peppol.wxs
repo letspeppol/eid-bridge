@@ -2,9 +2,26 @@
 <!-- SPDX-License-Identifier: MIT -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
-  <Package Name="Let's Peppol eID Bridge" Manufacturer="Let's Peppol"
-           Version="$(var.Version)" UpgradeCode="b78c4195-034d-40d0-b28c-b0bc36b2d437"
-           Language="1033" Scope="perMachine" InstallerVersion="500">
+  <?ifdef PerUser ?>
+    <?define PackageName = "Let's Peppol eID Bridge (Per User)" ?>
+    <?define PackageScope = "perUser" ?>
+    <?define UpgradeCode = "2dea5993-032f-44a7-a28b-11935796425d" ?>
+    <?define InstallRoot = "[LocalAppDataFolder]Programs\" ?>
+    <?define InstallHive = "HKCU" ?>
+    <?define DirectoryGuid = "d72f2959-9de1-47e8-a658-1aa09abf67d7" ?>
+    <?define ShortcutsGuid = "dc49bd8b-204e-491c-b0fc-e8e5f181241d" ?>
+  <?else ?>
+    <?define PackageName = "Let's Peppol eID Bridge" ?>
+    <?define PackageScope = "perMachine" ?>
+    <?define UpgradeCode = "b78c4195-034d-40d0-b28c-b0bc36b2d437" ?>
+    <?define InstallRoot = "[ProgramFiles64Folder]" ?>
+    <?define InstallHive = "HKLM" ?>
+    <?define DirectoryGuid = "e1d96ecf-31dd-42c4-9624-9710443a488c" ?>
+    <?define ShortcutsGuid = "99db3a82-a5ed-4520-a25f-0f5c86086442" ?>
+  <?endif ?>
+  <Package Name="$(var.PackageName)" Manufacturer="Let's Peppol"
+           Version="$(var.Version)" UpgradeCode="$(var.UpgradeCode)"
+           Language="1033" Scope="$(var.PackageScope)" InstallerVersion="500">
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
     <MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallInitialize"
                   DowngradeErrorMessage="A newer Let's Peppol eID Bridge is already installed." />
@@ -12,6 +29,16 @@
     <Property Id="ARPPRODUCTICON" Value="PeppolIcon" />
     <Property Id="ARPURLINFOABOUT" Value="https://be.letspeppol.org/onboarding" />
     <Property Id="ARPHELPLINK" Value="https://be.letspeppol.org/onboarding" />
+    <?ifdef PerUser ?>
+    <Property Id="MACHINEINSTALLDIR" Secure="yes">
+      <RegistrySearch Id="MachineLocation" Root="HKLM" Key="SOFTWARE\LetsPeppol\eID Bridge"
+                      Name="InstallDir" Type="raw" Bitness="always64" />
+    </Property>
+    <Launch Condition="NOT ALLUSERS"
+            Message="This installer is for the current Windows user. Use the machine-wide installer for an all-users installation." />
+    <Launch Condition="Installed OR NOT MACHINEINSTALLDIR"
+            Message="The machine-wide Let's Peppol eID Bridge is installed. Remove it through Windows Settings before installing the per-user version. Removing it may require an administrator." />
+    <?else ?>
     <!-- Match upstream's store installation requests, without force-install policies.
          Preserve an already existing request rather than claiming it on uninstall. -->
     <Property Id="EDGE_EXTENSION_UPDATE" Secure="yes">
@@ -34,6 +61,7 @@
             Message="The Web eID Edge extension has a different installation source. No extension setting was replaced. Contact support via be.letspeppol.org/onboarding." />
     <Launch Condition="NOT CHROME_EXTENSION_UPDATE OR CHROME_EXTENSION_UPDATE = &quot;https://clients2.google.com/service/update2/crx&quot;"
             Message="The Web eID Chrome extension has a different installation source. No extension setting was replaced. Contact support via be.letspeppol.org/onboarding." />
+    <?endif ?>
     <Property Id="OSBUILD" Secure="yes">
       <RegistrySearch Id="WindowsBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
                       Name="CurrentBuildNumber" Type="raw" Bitness="always64" />
@@ -43,14 +71,14 @@
                       Key="SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
                       Name="PROCESSOR_ARCHITECTURE" Type="raw" Bitness="always64" />
     </Property>
-    <Launch Condition="Installed OR (VersionNT64 AND OSBUILD &gt;= 22000 AND OSARCH = &quot;AMD64&quot;)"
-            Message="Let's Peppol eID Bridge requires Windows 11 on an x64 PC." />
+    <Launch Condition="Installed OR (VersionNT64 AND OSBUILD &gt;= 17763 AND OSARCH = &quot;AMD64&quot;)"
+            Message="Let's Peppol eID Bridge requires Windows 10 version 1809 (build 17763) or later on an x64 PC, including Windows 11." />
     <Property Id="OWNINSTALLDIR" Secure="yes">
-      <RegistrySearch Id="OwnLocation" Root="HKLM" Key="SOFTWARE\LetsPeppol\eID Bridge"
+      <RegistrySearch Id="OwnLocation" Root="$(var.InstallHive)" Key="SOFTWARE\LetsPeppol\eID Bridge"
                       Name="InstallDir" Type="raw" Bitness="always64" />
     </Property>
     <Property Id="EXISTING_INSTALL_DIR" Secure="yes">
-      <DirectorySearch Id="ExistingFolder" Path="[ProgramFiles64Folder]LetsPeppol eID Bridge" Depth="0" />
+      <DirectorySearch Id="ExistingFolder" Path="$(var.InstallRoot)LetsPeppol eID Bridge" Depth="0" />
     </Property>
     <Launch Condition="NOT EXISTING_INSTALL_DIR OR OWNINSTALLDIR"
             Message="The installation folder already exists and belongs to another installation. Uninstall that application before installing Let's Peppol eID Bridge." />
@@ -58,20 +86,36 @@
     <SetProperty Id="EXPECTEDFIREFOXHOST" Value="[OWNINSTALLDIR]eu.webeid.firefox.json" After="SetEXPECTEDHOST" Sequence="both" />
     <Property Id="EXPECTEDHOST" Secure="yes" />
     <Property Id="EXPECTEDFIREFOXHOST" Secure="yes" />
-    <SetProperty Id="INSTALLFOLDER" Value="[ProgramFiles64Folder]LetsPeppol eID Bridge" Before="CostFinalize" Sequence="both" />
+    <SetProperty Id="INSTALLFOLDER" Value="$(var.InstallRoot)LetsPeppol eID Bridge" Before="CostFinalize" Sequence="both" />
     <ui:WixUI Id="WixUI_Minimal" />
     <UIRef Id="BrowserFinish" />
     <WixVariable Id="WixUILicenseRtf" Value="$(var.RepoRoot)/install/lets-peppol-license.rtf" />
 
+    <?ifdef PerUser ?>
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="UserPrograms" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="LetsPeppol eID Bridge" />
+      </Directory>
+    </StandardDirectory>
+    <?else ?>
     <StandardDirectory Id="ProgramFiles64Folder">
-      <Directory Id="INSTALLFOLDER" Name="LetsPeppol eID Bridge">
-        <Component Id="InstallDirectory" Guid="e1d96ecf-31dd-42c4-9624-9710443a488c" Bitness="always64">
-          <CreateFolder>
-            <PermissionEx Sddl="O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)" />
-          </CreateFolder>
-          <RegistryValue Root="HKLM" Key="SOFTWARE\LetsPeppol\eID Bridge" Name="InstallDir"
-                         Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
-        </Component>
+      <Directory Id="INSTALLFOLDER" Name="LetsPeppol eID Bridge" />
+    </StandardDirectory>
+    <?endif ?>
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="InstallDirectory" Guid="$(var.DirectoryGuid)" Bitness="always64">
+        <?ifdef PerUser ?>
+        <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+        <RemoveFolder Id="RemoveUserProgramsIfEmpty" Directory="UserPrograms" On="uninstall" />
+        <?else ?>
+        <CreateFolder>
+          <PermissionEx Sddl="O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)" />
+        </CreateFolder>
+        <?endif ?>
+        <RegistryValue Root="$(var.InstallHive)" Key="SOFTWARE\LetsPeppol\eID Bridge" Name="InstallDir"
+                       Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+      </Component>
+      <?ifndef PerUser ?>
         <Component Id="EdgeExtensionRequest" Guid="4a6986af-d853-452d-b9a7-84ac811cced7" Bitness="always32"
                    Condition="NOT EDGE_EXTENSION_UPDATE OR (OWNINSTALLDIR AND OWN_EDGE_EXTENSION_REQUEST)">
           <RegistryValue Root="HKLM" Key="SOFTWARE\Microsoft\Edge\Extensions\gnmckgbandlkacikdndelhfghdejfido"
@@ -86,24 +130,26 @@
           <RegistryValue Root="HKLM" Key="SOFTWARE\LetsPeppol\eID Bridge\ExtensionRequests"
                          Name="Chrome" Type="string" Value="1" />
         </Component>
-      </Directory>
-    </StandardDirectory>
+      <?endif ?>
+    </DirectoryRef>
     <StandardDirectory Id="ProgramMenuFolder">
       <Directory Id="BridgeMenu" Name="LetsPeppol eID Bridge">
-        <Component Id="Shortcuts" Guid="99db3a82-a5ed-4520-a25f-0f5c86086442" Bitness="always64">
+        <Component Id="Shortcuts" Guid="$(var.ShortcutsGuid)" Bitness="always64">
           <Shortcut Id="Onboarding" Name="Let's Peppol onboarding" Target="[INSTALLFOLDER]Onboarding.url" />
           <Shortcut Id="Instructions" Name="Installation and support" Target="[INSTALLFOLDER]README.txt" />
           <Shortcut Id="LogFolder" Name="Open Documents for logs" Target="[WindowsFolder]explorer.exe" Arguments="shell:Personal" />
           <RemoveFolder Id="RemoveBridgeMenu" On="uninstall" />
-          <RegistryValue Root="HKLM" Key="SOFTWARE\LetsPeppol\eID Bridge" Name="Shortcuts"
+          <RegistryValue Root="$(var.InstallHive)" Key="SOFTWARE\LetsPeppol\eID Bridge" Name="Shortcuts"
                          Type="integer" Value="1" KeyPath="yes" />
         </Component>
       </Directory>
     </StandardDirectory>
     <Feature Id="Bridge" Title="Let's Peppol eID Bridge" Level="1">
       <ComponentRef Id="InstallDirectory" />
+      <?ifndef PerUser ?>
       <ComponentRef Id="EdgeExtensionRequest" />
       <ComponentRef Id="ChromeExtensionRequest" />
+      <?endif ?>
       <ComponentRef Id="Shortcuts" />
       <ComponentGroupRef Id="PayloadFiles" />
       <ComponentGroupRef Id="NativeHosts" />

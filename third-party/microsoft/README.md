@@ -44,6 +44,6 @@ their own distribution rights. The runtime EULA alone is not the developer's
 redistribution grant. Paid code signing remains a separate, optional choice.
 
 The Windows 8.1 SDK `d3dcompiler_47.dll` previously copied by Qt deployment is
-excluded from this Windows 11-only installer. Qt's `QRhiD3D::resolveD3DCompile`
+excluded from this Windows 10 1809-or-later x64 installer. Qt's `QRhiD3D::resolveD3DCompile`
 uses `QSystemLibrary` to resolve the operating system's compiler. Windows system
 components are not copied into this package.
