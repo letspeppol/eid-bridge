@@ -30,8 +30,12 @@
         <translation> (Aegunud)</translation>
     </message>
     <message>
-        <source>&lt;b&gt;%1&lt;/b&gt;&lt;br /&gt;Issuer: %2&lt;br /&gt;Valid: %3 to %4%5</source>
-        <translation>&lt;b&gt;%1&lt;/b&gt;&lt;br /&gt;Väljaandja: %2&lt;br /&gt;Kehtib: %3 kuni %4%5</translation>
+        <source>Issuer: %1</source>
+        <translation>Väljaandja: %1</translation>
+    </message>
+    <message>
+        <source>Valid until: %1%2</source>
+        <translation>Kehtib kuni: %1%2</translation>
     </message>
     <message>
         <source>Pin locked</source>
@@ -128,10 +132,6 @@
     <message>
         <source>PinPad timed out waiting for customer interaction.</source>
         <translation>PinPad lugeja toiming aegus.</translation>
-    </message>
-    <message>
-        <source>Authentication and signing with the ID-card isn&apos;t possible yet. ID-card must be activated in the Police and Border Guard Board’s self-service portal in order to use it. &lt;a href=&quot;https://www.politsei.ee/en/self-service-portal&quot;&gt;Activate ID-card&lt;/a&gt;</source>
-        <translation>ID-kaardiga isikutuvastamine ja allkirjastamine ei ole veel võimalik. ID-kaardi kasutamiseks tuleb see aktiveerida Politsei- ja Piirivalveameti iseteeninduses. &lt;a href=&quot;https://www.politsei.ee/et/iseteenindus&quot;&gt;Aktiveeri ID-kaart&lt;/a&gt;</translation>
     </message>
     <message>
         <source>PIN entry cancelled.</source>

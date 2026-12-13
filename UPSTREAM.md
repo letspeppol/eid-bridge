@@ -9,7 +9,7 @@ The library starts at `c0cbecb577b1559380d2e6d508cdf81e1101fb99`.
 Its user-created fork is <https://github.com/SoftwareOplossing/libelectronic-id.git>;
 its `upstream` is <https://github.com/web-eid/libelectronic-id.git>.
 The library patch is commit `0225293b40f9d7a17e4b87a6d7b3ea1f8a5b663c`
-on published branch `codex/private-beid-module`; this app pins that commit.
+on published branch `codex/private-beid-module`.
 The extension and JS library remain pinned upstream submodules, without forks.
 Absolute submodule URLs prevent Git from looking for nonexistent sibling forks.
 
@@ -21,6 +21,13 @@ card detection, certificate selection, signing and PIN behavior upstream-compati
 The library patch was published before the application's submodule pointer was
 updated. Keep this order for subsequent updates. Do not publish an application
 commit that references a local-only library commit.
+
+The December 2026 sync merges Web eID app commit
+`eb0943cfd407add4efab3c0f1c521d1417b7cf36` and library commit
+`84cee82e35e2c321fd4543f8c10c1e23c274c14c`. The app pins the fork's merged
+library commit `481eaf976cb10656de0a68fab0a599f29f938752` to retain the bundled
+middleware loader. The published `v1.2.0-rc.1` MSI is the earlier verified
+candidate tagged before this source update.
 
 For updates:
 

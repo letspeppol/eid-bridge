@@ -4,6 +4,7 @@
 #include "webeiddialog.hpp"
 #include "application.hpp"
 #include "languageselect.hpp"
+#include "utils/erasedata.hpp"
 #include "utils/qt_comp.hpp"
 
 #include "ui_dialog.h"
@@ -17,11 +18,13 @@
 #include <QMutexLocker>
 #include <QPixmap>
 #include <QRegularExpressionValidator>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QStyle>
 #include <QTimeLine>
 
 #ifdef Q_OS_LINUX
+#include <fcntl.h>
 #include <stdio.h>
 #include <unistd.h>
 #endif
@@ -33,6 +36,7 @@ using namespace electronic_id;
 class WebEidDialog::Private : public Ui::WebEidDialog
 {
 public:
+    observer_ptr<QSvgWidget> pinInputAlert;
     observer_ptr<QRegularExpressionValidator> pinInputValidator;
     observer_ptr<QTimeLine> pinTimeoutTimer;
     observer_ptr<QButtonGroup> selectionGroup;
@@ -85,6 +89,15 @@ WebEidDialog::WebEidDialog(QWidget* parent) : WebEidUI(parent), ui(new Private)
     auto pinInputFont = ui->pinInput->font();
     pinInputFont.setLetterSpacing(QFont::AbsoluteSpacing, 2);
     ui->pinInput->setFont(pinInputFont);
+    ui->pinInputAlert = new QSvgWidget(ui->pinInput);
+    ui->pinInputAlert->load(Application::isDarkTheme() ? u":/images/alert_dark.svg"_s
+                                                       : u":/images/alert.svg"_s);
+    ui->pinInputAlert->setFixedSize(20, 20);
+    ui->pinInputAlert->hide();
+    auto *pinInputLayout = new QHBoxLayout(ui->pinInput);
+    pinInputLayout->setContentsMargins(14, 10, 14, 10);
+    pinInputLayout->setSpacing(0);
+    pinInputLayout->addWidget(ui->pinInputAlert, 0, Qt::AlignRight);
 
     ui->waitingSpinner->load(Application::isDarkTheme() ? u":/images/wait_dark.svg"_s
                                                         : u":/images/wait.svg"_s);
@@ -111,27 +124,28 @@ WebEidDialog::WebEidDialog(QWidget* parent) : WebEidUI(parent), ui(new Private)
 #ifdef Q_OS_LINUX
         // Launching Chrome in Linux causes the message "Opening in existing browser session." to be
         // printed to stdout, which ruins the browser-app communication channel. Redirect stdout to
-        // pipe before launching the browser and restore it after to avoid this.
-        std::array<int, 2> unusedPipe {};
-        int pipeFailed = pipe(unusedPipe.data());
-        int savedStdout {};
-        if (!pipeFailed) {
-            savedStdout = dup(1); // Save the original stdout.
-            dup2(unusedPipe[1], 1); // Redirect stdout to pipe.
+        // /dev/null before launching the browser and restore it after to avoid this. Unlike an
+        // unread anonymous pipe, /dev/null never blocks the writer.
+        int savedStdout = ::dup(STDOUT_FILENO); // Save the original stdout.
+        bool stdoutRedirected = false;
+        auto restoreStdout = qScopeGuard([&] {
+            if (stdoutRedirected) {
+                fflush(stdout);
+                ::dup2(savedStdout, STDOUT_FILENO); // Restore the original stdout.
+            }
+            if (savedStdout >= 0) {
+                ::close(savedStdout);
+            }
+        });
+        if (savedStdout >= 0) {
+            int devNull = ::open("/dev/null", O_WRONLY);
+            if (devNull >= 0) {
+                stdoutRedirected = ::dup2(devNull, STDOUT_FILENO) >= 0; // Redirect stdout to /dev/null.
+                ::close(devNull);
+            }
         }
 #endif
         QDesktopServices::openUrl(QUrl(u"https://be.letspeppol.org/onboarding"_s));
-#ifdef Q_OS_LINUX
-        if (!pipeFailed) {
-            fflush(stdout);
-            if (savedStdout >= 0) {
-                dup2(savedStdout, 1); // Restore the original stdout.
-                ::close(savedStdout);
-            }
-            ::close(unusedPipe[1]);
-            ::close(unusedPipe[0]);
-        }
-#endif
     });
 
     // Hide PIN-related widgets by default.
@@ -146,7 +160,7 @@ WebEidDialog::WebEidDialog(QWidget* parent) : WebEidUI(parent), ui(new Private)
         showPinInputWarning(false);
         ui->okButton->setEnabled(ui->pinInput->hasAcceptableInput());
     });
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
     // Fix pressing Enter in PIN input field in macOS.
     connect(ui->pinInput, &QLineEdit::returnPressed, ui->okButton, &QPushButton::click);
 #endif
@@ -170,6 +184,11 @@ WebEidDialog::WebEidDialog(QWidget* parent) : WebEidUI(parent), ui(new Private)
 
 WebEidDialog::~WebEidDialog()
 {
+    // Zero any PIN left in the cache in case the dialog is destroyed (e.g. cancelled) before
+    // getPin() was called to consume it.
+    if (!pin.isEmpty()) {
+        eraseData(pin);
+    }
     delete ui;
 }
 
@@ -634,16 +653,8 @@ void WebEidDialog::setupOK(Func func, const char* text, bool enabled)
 
 void WebEidDialog::setupWarning(const EidCertificateAndPinInfo& certAndPinInfo)
 {
-    ui->lockedWarning->setHidden(certAndPinInfo.pin1Active && certAndPinInfo.pin2Active);
-    if (!certAndPinInfo.pin1Active) {
-        setTrText(
-            ui->lockedWarning,
-            QT_TR_NOOP(
-                "Authentication and signing with the ID-card isn't possible yet. "
-                "ID-card must be activated in the Police and Border Guard Board’s self-service "
-                "portal in order to use it. "
-                "<a href=\"https://www.politsei.ee/en/self-service-portal\">Activate ID-card</a>"));
-    } else if (!certAndPinInfo.pin2Active) {
+    ui->lockedWarning->setHidden(certAndPinInfo.pin2Active);
+    if (!certAndPinInfo.pin2Active) {
         setTrText(
             ui->lockedWarning,
             QT_TR_NOOP(
@@ -682,6 +693,7 @@ void WebEidDialog::showPinInputWarning(bool show)
 {
     style()->unpolish(ui->pinInput);
     ui->pinInput->setProperty("warning", show);
+    ui->pinInputAlert->setVisible(show);
     style()->polish(ui->pinInput);
 }
 
@@ -693,9 +705,6 @@ void WebEidDialog::resizeHeight()
 
 bool WebEidDialog::isCardActive(const EidCertificateAndPinInfo& certAndPinInfo) const noexcept
 {
-    if (!certAndPinInfo.pin1Active) {
-        return false;
-    }
     return currentCommand == CommandType::AUTHENTICATE || certAndPinInfo.pin2Active;
 }
 

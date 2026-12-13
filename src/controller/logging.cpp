@@ -9,7 +9,6 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
-#include <QFileInfo>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QSettings>
@@ -19,6 +18,21 @@
 
 namespace
 {
+
+constexpr qint64 MAX_LOG_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
+
+void rotateLogFileIfTooLarge(const QString& logFilePath)
+{
+    QFile existingLogFile {logFilePath};
+    if (existingLogFile.size() < MAX_LOG_FILE_SIZE) {
+        return;
+    }
+    const auto rotatedLogFilePath = logFilePath + QStringLiteral(".1");
+    QFile::remove(rotatedLogFilePath);
+    if (!existingLogFile.rename(rotatedLogFilePath)) {
+        std::cerr << "Unable to rotate log file" << std::endl;
+    }
+}
 
 bool openLogFile(QFile& logFile)
 {
@@ -42,19 +56,11 @@ bool openLogFile(QFile& logFile)
         return false;
     }
 #ifdef Q_OS_WIN
-    const auto fileName = logFileDir.filePath(QStringLiteral("LetsPeppol-eID-Bridge.log"));
-    // The native host starts for each browser request; keep at most one previous file.
-    if (QFileInfo(fileName).size() >= 5 * 1024 * 1024) {
-        const auto previous = fileName + QStringLiteral(".1");
-        QFile::remove(previous);
-        if (!QFile::rename(fileName, previous)) {
-            std::cerr << "Unable to rotate log file" << std::endl;
-        }
-    }
-    logFile.setFileName(fileName);
+    logFile.setFileName(logFileDir.filePath(QStringLiteral("LetsPeppol-eID-Bridge.log")));
 #else
     logFile.setFileName(logFileDir.filePath(QStringLiteral("%1.log").arg(qApp->applicationName())));
 #endif
+    rotateLogFileIfTooLarge(logFile.fileName());
     if (!logFile.open(QIODevice::Append | QIODevice::Text)) {
         std::cerr << "Unable to open logfile '" << logFile.fileName().toStdString() << '\''
                   << std::endl;

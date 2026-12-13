@@ -22,9 +22,12 @@
 
 using namespace Qt::Literals::StringLiterals;
 
-inline CommandWithArguments::second_type parseArgumentJson(const QString& argumentStr)
+inline CommandWithArguments::second_type parseArgumentJson(const QByteArray& argumentBytes)
 {
-    const auto argumentJson = QJsonDocument::fromJson(argumentStr.toUtf8());
+    if (argumentBytes.size() > 8192) {
+        throw ArgumentError("Command argument JSON length exceeds maximum allowed 8192 bytes");
+    }
+    const auto argumentJson = QJsonDocument::fromJson(argumentBytes);
 
     if (!argumentJson.isObject()) {
         throw ArgumentError("parseArgument: Invalid JSON, not an object");
@@ -61,7 +64,7 @@ Application::Application(int& argc, char** argv, const QString& name) :
 
     registerMetatypes();
 
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
     menuBar = std::make_unique<QMenuBar>();
     QAction* about = menuBar->addMenu(tr("&File"))->addAction(tr("&About"));
     about->setMenuRole(QAction::AboutRole);
@@ -83,7 +86,8 @@ bool Application::isDarkTheme()
     // supported OS-s.
     static const bool isDarkTheme = [] {
         QProcess p;
-        p.start(u"gsettings"_s, {u"get"_s, u"org.gnome.desktop.interface"_s, u"color-scheme"_s});
+        p.start(u"/usr/bin/gsettings"_s,
+                {u"get"_s, u"org.gnome.desktop.interface"_s, u"color-scheme"_s});
         if (p.waitForFinished()) {
             return p.readAllStandardOutput().contains("dark");
         }
@@ -152,7 +156,7 @@ CommandWithArguments Application::parseArgs()
         if (command == CMDLINE_GET_SIGNING_CERTIFICATE || command == CMDLINE_AUTHENTICATE
             || command == CMDLINE_SIGN) {
             // TODO: add command-specific argument validation
-            return {CommandType(command), parseArgumentJson(arguments)};
+            return {CommandType(command), parseArgumentJson(arguments.toUtf8())};
         }
         throw ArgumentError("The command has to be one of " + COMMANDS.toStdString());
     }

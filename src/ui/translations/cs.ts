@@ -30,8 +30,12 @@
         <translation> (Platnost vypršela)</translation>
     </message>
     <message>
-        <source>&lt;b&gt;%1&lt;/b&gt;&lt;br /&gt;Issuer: %2&lt;br /&gt;Valid: %3 to %4%5</source>
-        <translation>&lt;b&gt;%1&lt;/b&gt;&lt;br /&gt;Vydavatel: %2&lt;br /&gt;Platný: %3 až %4%5</translation>
+        <source>Issuer: %1</source>
+        <translation>Vydavatel: %1</translation>
+    </message>
+    <message>
+        <source>Valid until: %1%2</source>
+        <translation>Platný do: %1%2</translation>
     </message>
     <message>
         <source>Pin locked</source>
@@ -182,10 +186,6 @@
     <message>
         <source>Operation failed</source>
         <translation>Operace se nezdařila</translation>
-    </message>
-    <message>
-        <source>Authentication and signing with the ID-card isn&apos;t possible yet. ID-card must be activated in the Police and Border Guard Board’s self-service portal in order to use it. &lt;a href=&quot;https://www.politsei.ee/en/self-service-portal&quot;&gt;Activate ID-card&lt;/a&gt;</source>
-        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>PIN entry disabled</source>
